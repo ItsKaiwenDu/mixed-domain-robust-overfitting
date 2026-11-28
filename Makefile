@@ -9,7 +9,7 @@ EXTRA_ARGS ?=
 .PHONY: help setup verify diag train eval plot plot-overall plot-grouped plot-all checks
 
 help:
-	@echo "Robust-Overfitting Makefile"
+	@echo "mixed-domain-robust-overfitting Makefile"
 	@echo ""
 	@echo "Variables:"
 	@echo "  MODE=$(MODE)       Training mode: pixel-only | low-frequency-only | mixed-domain"

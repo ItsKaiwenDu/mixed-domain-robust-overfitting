@@ -70,7 +70,7 @@
 
 * **Deliverables:**
   * [`.gitignore`](../.gitignore): Excludes large files (datasets, checkpoints) from version control.
-  * [Model checkpoints](https://huggingface.co/KaiwenDu/robust-overfitting-checkpoints/tree/main): All 40 checkpoints (~3.57 GB) hosted on HuggingFace.
+  * [Model checkpoints](https://huggingface.co/KaiwenDu/mixed-domain-robust-overfitting-checkpoints/tree/main): All 40 checkpoints (~3.57 GB) hosted on HuggingFace.
   * [`scripts/evaluate.py`](../scripts/evaluate.py): Evaluates all 40 checkpoints using PGD-20.
   * [`evaluation_results.csv`](evaluation_results.csv): Accuracy and loss metrics for all 40 checkpoints.
   * [`scripts/plot_results.py`](../scripts/plot_results.py): Plots clean and robust accuracy curves.

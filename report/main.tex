@@ -1,4 +1,4 @@
-% Final report for the Robust-Overfitting project.
+% Final report for the mixed-domain-robust-overfitting project.
 % Compile from the report directory so the figure paths resolve as written.
 \documentclass[11pt]{article}
 
@@ -30,7 +30,7 @@
   linkcolor=blue!55!black,
   citecolor=blue!55!black,
   urlcolor=blue!55!black,
-  pdftitle={Robust Overfitting Across Pixel-Space and Low-Frequency Adversarial Training}
+  pdftitle={Robust Overfitting Under Pixel-Space, Low-Frequency, and Mixed-Domain Training}
 }
 \setlength{\emergencystretch}{2em}
 \setlist[itemize]{leftmargin=*,nosep}
@@ -39,7 +39,7 @@
 \newcommand{\linf}{\ell_\infty}
 \newcommand{\E}{\mathcal{E}}
 
-\title{Robust Overfitting Across Pixel-Space and Low-Frequency Adversarial Training}
+\title{Robust Overfitting Under Pixel-Space, Low-Frequency, and Mixed-Domain Training}
 \author{Kaiwen Du\\
   \normalsize Department of Mathematics and Computer Science\\
   \normalsize Santa Clara University}
@@ -508,7 +508,7 @@ Models trained and evaluated in standard single-precision (\texttt{float32}) wit
 Exact cloud operating system, CUDA driver, Python, PyTorch, and \texttt{torchvision} versions were not recorded in a run manifest and are not inferred here. The supplemental local diagnostic checks in \cref{app:checks} ran on CPU under \texttt{PyTorch 2.12.1} with subset seed \texttt{20260912}.
 
 \paragraph{Artifact naming and repository layout.}
-In exported CSV files and plot legends, per-example joint accuracy is labeled \texttt{union robustness}. Source code, evaluation CSVs, diagnostic outputs, and reproduction instructions are hosted at \url{https://github.com/ItsKaiwenDu/Robust-Overfitting}:
+In exported CSV files and plot legends, per-example joint accuracy is labeled \texttt{union robustness}. Source code, evaluation CSVs, diagnostic outputs, and reproduction instructions are hosted at \url{https://github.com/ItsKaiwenDu/mixed-domain-robust-overfitting}:
 \begin{itemize}
   \item \texttt{scripts/train.py}: adversarial training, checkpointing, seeded mixed-domain scheduling, and TensorBoard logging;
   \item \texttt{scripts/dct\_pgd.py}: 2D DCT, masking, projection, leakage diagnostics, and low-frequency PGD;
@@ -518,7 +518,7 @@ In exported CSV files and plot legends, per-example joint accuracy is labeled \t
   \item \texttt{report/checks/}: saved JSON and CSV diagnostic outputs supporting \cref{app:checks};
   \item \texttt{report/<condition>/overall/}: five-seed mean and standard-deviation checkpoint CSVs and aggregate figures.
 \end{itemize}
-All 600 saved checkpoints across the three conditions are hosted on \href{https://huggingface.co/KaiwenDu/robust-overfitting-checkpoints}{Hugging Face}, organized by condition, seed, and epoch.
+All 600 saved checkpoints across the three conditions are hosted on \href{https://huggingface.co/KaiwenDu/mixed-domain-robust-overfitting-checkpoints}{Hugging Face}, organized by condition, seed, and epoch.
 
 \clearpage
 \begin{thebibliography}{99}

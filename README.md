@@ -1,12 +1,12 @@
 ![Banner](assets/banner.png)
 
-# Robust Overfitting Across Pixel-Space and Low-Frequency Adversarial Training
+# Robust Overfitting Under Pixel-Space, Low-Frequency, and Mixed-Domain Training
 
 [![Paper](https://img.shields.io/badge/Paper-LaTeX-blue)](report/main.tex)
-[![Checkpoints](https://img.shields.io/badge/Checkpoints-Hugging%20Face-yellow)](https://huggingface.co/KaiwenDu/robust-overfitting-checkpoints)
+[![Checkpoints](https://img.shields.io/badge/Checkpoints-Hugging%20Face-yellow)](https://huggingface.co/KaiwenDu/mixed-domain-robust-overfitting-checkpoints)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Official code, evaluation summaries, diagnostic checks, and manuscript source for **"Robust Overfitting Across Pixel-Space and Low-Frequency Adversarial Training"** (Du, 2026). We train PreActResNet-18 on CIFAR-10 for 200 epochs across five random seeds (42–46) under pixel-only projected gradient descent (PGD), smooth low-frequency discrete cosine transform (DCT)-masked PGD, and epoch-wise random alternation between the two. We show that the perturbation domain strongly governs robust-overfitting trajectories, and that once-per-epoch random domain mixing yields alternating domain-specialized states rather than stable simultaneous robustness.
+Official code, evaluation summaries, diagnostic checks, and manuscript source for **"Robust Overfitting Under Pixel-Space, Low-Frequency, and Mixed-Domain Training"** (Du, 2026). We train PreActResNet-18 on CIFAR-10 for 200 epochs across five random seeds (42–46) under pixel-only projected gradient descent (PGD), smooth low-frequency discrete cosine transform (DCT)-masked PGD, and epoch-wise random alternation between the two. We show that the perturbation domain strongly governs robust-overfitting trajectories, and that once-per-epoch random domain mixing yields alternating domain-specialized states rather than stable simultaneous robustness.
 
 ## Main Results
 
@@ -20,7 +20,7 @@ Five-seed checkpoint evaluations across 40 checkpoints (epochs 5–200, every 5 
 | **Low-frequency-only** | 94.28 ± 0.22 | 0.00 ± 0.00 | 92.70 ± 0.28 | 0.00 ± 0.00 |
 | **Mixed-domain** | 90.33 ± 3.45 | 19.33 ± 14.28 | 85.20 ± 4.29 | 19.33 ± 14.27 |
 
-**Panel B: Peak Accuracy and Robust-Overfitting Gaps (ROGs, percentage points)**
+**Panel B: Peak Accuracy and mixed-domain-robust-overfitting Gaps (ROGs, percentage points)**
 
 | Condition | Pixel Peak (Epoch) | Pixel ROG | Low-Freq Peak (Epoch) | Low-Freq ROG |
 | :--- | :---: | :---: | :---: | :---: |
@@ -47,8 +47,8 @@ Five-seed checkpoint evaluations across 40 checkpoints (epochs 5–200, every 5 
 ### 1. Installation & Sanity Check
 
 ```bash
-git clone https://github.com/ItsKaiwenDu/Robust-Overfitting.git
-cd Robust-Overfitting
+git clone https://github.com/ItsKaiwenDu/mixed-domain-robust-overfitting.git
+cd mixed-domain-robust-overfitting
 
 make setup                              # Create .venv and install dependencies
 make verify                             # Verify imports, device, and forward pass
@@ -94,14 +94,14 @@ report/<training-mode>/[diagnostic/]<run-name>/evaluation_results.csv
 
 ### 3. Pretrained Checkpoints & Cloud Runs
 
-- **Pretrained Checkpoints:** All 600 checkpoints across the three conditions (5 seeds × 40 checkpoints) are hosted on [Hugging Face](https://huggingface.co/KaiwenDu/robust-overfitting-checkpoints). An earlier single-seed replication is archived under [`report/pixel-only/baseline/`](report/pixel-only/baseline/).
+- **Pretrained Checkpoints:** All 600 checkpoints across the three conditions (5 seeds × 40 checkpoints) are hosted on [Hugging Face](https://huggingface.co/KaiwenDu/mixed-domain-robust-overfitting-checkpoints). An earlier single-seed replication is archived under [`report/pixel-only/baseline/`](report/pixel-only/baseline/).
 - **Cloud Setup:** Full runs were executed on Lambda Labs NVIDIA A10 (24 GB) GPUs; see [`setup_lambda_labs.md`](setup_lambda_labs.md) for provisioning and background execution notes.
 - **Supplemental Diagnostics:** [`report/checks/implementation_checks.json`](report/checks/implementation_checks.json) and [`report/checks/attack_strength_checks.csv`](report/checks/attack_strength_checks.csv) store the DCT algebra, clipping-leakage, and three-restart PGD-50 check outputs.
 
 ## Repository Structure
 
 ```text
-Robust-Overfitting/
+mixed-domain-robust-overfitting/
 ├── Makefile                    # Unified targets for setup, train, eval, plot, and checks
 ├── requirements.txt            # Python dependencies
 ├── setup_lambda_labs.md        # Cloud GPU provisioning and execution guide
@@ -127,9 +127,9 @@ If you find this code, checkpoints, or analysis helpful, please cite:
 ```bibtex
 @misc{du2026robustoverfitting,
   author       = {Kaiwen Du},
-  title        = {Robust Overfitting Across Pixel-Space and Low-Frequency Adversarial Training},
+  title        = {Robust Overfitting Under Pixel-Space, Low-Frequency, and Mixed-Domain Training},
   year         = {2026},
-  howpublished = {\url{https://github.com/ItsKaiwenDu/Robust-Overfitting}}
+  howpublished = {\url{https://github.com/ItsKaiwenDu/mixed-domain-robust-overfitting}}
 }
 ```
 
