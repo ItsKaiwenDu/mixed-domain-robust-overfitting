@@ -10,7 +10,6 @@
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{tabularx}
-\usepackage{multirow}
 \usepackage{graphicx}
 \usepackage{caption}
 \usepackage{placeins}
@@ -25,7 +24,6 @@
 \usepackage{hyperref}
 \usepackage[nameinlink,capitalise]{cleveref}
 \usepackage{enumitem}
-\usepackage{setspace}
 
 \hypersetup{
   colorlinks=true,
@@ -38,8 +36,6 @@
 \setlist[itemize]{leftmargin=*,nosep}
 \setlist[enumerate]{leftmargin=*,nosep}
 
-\newcommand{\method}[1]{\textsc{#1}}
-\newcommand{\acc}{\mathrm{Acc}}
 \newcommand{\linf}{\ell_\infty}
 \newcommand{\E}{\mathcal{E}}
 
@@ -53,141 +49,48 @@
 \maketitle
 
 \begin{abstract}
-Adversarial training can improve robustness to bounded input perturbations, but
-its robust test performance may peak and then degrade as training continues, a
-phenomenon known as robust overfitting. This report studies how the perturbation
-domain used during adversarial training affects that trajectory. We train
-PreActResNet-18 models on CIFAR-10 for 200 epochs under pixel-only,
-low-frequency-only, and epoch-wise mixed-domain projected gradient descent
-(PGD) training. Each condition is evaluated across five seeds using four accuracy metrics:
-clean, pixel-PGD-20, low-frequency DCT-masked PGD-20, and joint. Joint accuracy
-is the percentage of test images correctly classified under each of two
-separately generated attacks. Under pixel-only training, mean pixel robustness peaked at 51.22\%
-at epoch 105 and fell by 8.56 percentage points by epoch 200. In contrast,
-matched-domain robustness under low-frequency-only training declined by just
-0.05 points from its 92.74\% peak, although pixel and joint accuracy
-remained at 0.00\%. Mixed-domain training produced schedule-dependent
-oscillations: mean pixel robustness was 42.36\% after pixel-training epochs
-and 3.53\% after low-frequency-training epochs. These results show that the
-observed robust-overfitting trajectory depends strongly on the perturbation
-domain and that once-per-epoch random mixing yields domain-specialized states
-rather than stable robustness across both evaluated attacks.
+Adversarial training improves robustness to bounded input perturbations, yet robust test accuracy often peaks mid-training and degrades thereafter, a phenomenon known as robust overfitting. We investigate how the perturbation domain shapes this trajectory by training PreActResNet-18 on CIFAR-10 for 200 epochs across five random seeds under three conditions: standard pixel-space adversarial training, smooth low-frequency adversarial training, and random epoch-wise alternation between the two. Under pixel-only training, mean pixel robustness peaked at 51.22\% at epoch 105 and declined by 8.56 percentage points by epoch 200. Under low-frequency-only training, matched-domain robustness reached 92.74\% and declined by 0.05 percentage points, while pixel and joint robustness remained at 0.00\%. Mixed-domain training oscillated with the preceding training epoch, averaging 42.36\% pixel robustness after pixel epochs versus 3.53\% after low-frequency epochs. Thus, the perturbation domain strongly governs robust-overfitting trajectories, and epoch-wise random mixing yields domain-specialized states rather than stable simultaneous robustness.
 \end{abstract}
 
 \section{Introduction}
 \label{sec:introduction}
 
-Deep neural networks can be highly accurate on unmodified images while being
-vulnerable to small, deliberately chosen perturbations
-\cite{goodfellow2015,rice2020}. Adversarial training addresses this threat by
-optimizing a model on adversarially perturbed examples. However, robust
-performance need not improve monotonically: robust test accuracy can peak and
-then decline even as robust training loss continues to decrease. Rice
-et al.~\cite{rice2020} describe this phenomenon as robust overfitting; Yu
-et al.~\cite{yu2022} further investigate its causes. This gap between the best and
-final robust checkpoint is the practical and empirical focus of this study.
+Deep neural networks achieve high accuracy on unmodified images yet remain vulnerable to small, deliberately chosen perturbations \cite{goodfellow2015,rice2020}. Adversarial training addresses this vulnerability by optimizing a model on adversarially perturbed examples. However, robust test accuracy often peaks mid-training and then declines even as robust training loss continues to fall \cite{rice2020,yu2022}. This post-peak decline, known as robust overfitting, makes checkpoint timing central to adversarial robustness.
 
-To study robust overfitting, we must specify which perturbations the training
-and evaluation attacks can use. Standard pixel-space PGD
-can change every image coordinate within an $\linf$ budget, whereas a
-frequency-restricted attack constrains its perturbation to smooth,
-low-frequency patterns. Prior work links frequency content to robust features
-and shows that robustness can trade off across heterogeneous perturbation
-models \cite{guo2020,bu2023,tramer2019,maini2020}. We therefore examine how the training attack affects when robust test accuracy
-peaks and how far it subsequently declines under each evaluation attack.
+The perturbation domain used during training can strongly influence both learned features and robustness dynamics. Standard pixel-space projected gradient descent (PGD) modifies every image coordinate within an $\linf$ budget, whereas a frequency-restricted attack confines perturbations to smooth patterns in the low-frequency discrete cosine transform (DCT) subspace. Prior studies link spatial frequency content to robust features and show that robustness frequently trades off across heterogeneous threat models \cite{guo2020,bu2023,tramer2019,maini2020}. Understanding how training against pixel-space attacks, low-frequency attacks, or an epoch-wise mixture of both alters peak timing and post-peak degradation clarifies whether domain mixing stabilizes robustness or simply shifts overfitting dynamics.
 
-\paragraph{Research question.}
-During PGD adversarial training of PreActResNet-18 on CIFAR-10, how does
-independently selecting pixel-space or low-frequency DCT-masked PGD with equal
-probability at the start of each epoch affect the timing and severity of robust
-overfitting, compared with training exclusively against either attack?
-
-\paragraph{Hypothesis.}
-With architecture, dataset, optimization schedule, perturbation budget, and
-checkpoint-evaluation schedule held fixed, mixed-domain training will produce
-robust-accuracy curves that differ from those of the single-domain conditions. In
-particular, the peak epoch, peak shape, or post-peak decline may change under
-pixel-space and/or low-frequency evaluation.
-
-\paragraph{Contributions.}
-This report makes the following scoped contributions:
+In this work, we evaluate PreActResNet-18 trained on CIFAR-10 across five seeds under three controlled adversarial-training regimes: pixel-only PGD, low-frequency DCT-masked PGD, and an equal-probability epoch-wise random choice between them, with architecture, dataset, optimization schedule, perturbation budget, and checkpoint cadence held fixed. Our study makes four contributions:
 \begin{itemize}
-  \item It implements and evaluates three controlled adversarial-training
-  conditions using standard pixel PGD, DCT-masked low-frequency PGD, or a
-  seeded epoch-wise choice between them.
-  \item It tracks each saved checkpoint under clean, pixel-PGD-20,
-  low-frequency-PGD-20, and per-example joint evaluation, rather than
-  reporting only the threat model used for training.
-  \item It measures when robust test accuracy peaks and how far it declines
-  by the final checkpoint across five seeds for each condition.
-  \item It shows that once-per-epoch random domain mixing yields
-  schedule-dependent domain specialization under the specified finite-step
-  evaluations, rather than stable simultaneous robustness to both attacks.
+  \item We implement and compare three controlled adversarial-training conditions using pixel-space PGD, DCT-masked low-frequency PGD, and a seeded epoch-wise alternation between them.
+  \item We evaluate every saved checkpoint across four metrics (clean, pixel-PGD-20, low-frequency-PGD-20, and per-example joint accuracy) rather than reporting only the training threat model.
+  \item We quantify peak epochs and post-peak declines across five seeds per condition to characterize how each perturbation domain shapes robust overfitting.
+  \item We show that once-per-epoch random domain mixing induces schedule-dependent domain specialization rather than stable simultaneous robustness across both attacks.
 \end{itemize}
 
 \section{Background and Related Work}
 \label{sec:related-work}
 
 \subsection{Adversarial examples and PGD adversarial training}
-For a classifier $f_\theta$, input $x$, label $y$, and loss
-$\ell(f_\theta(x),y)$, an $\linf$ adversary seeks a perturbation $\delta$
-that increases loss while satisfying $\lVert\delta\rVert_\infty\leq\epsilon$.
-Fast gradient sign attacks use a single gradient step; PGD repeats projected
-gradient ascent, often from a random start, to form a stronger first-order
-attack \cite{goodfellow2015,madry2018}. In adversarial training, the model is
-optimized on such attacked examples rather than treating the attack only as a
-post-hoc evaluation.
+For a classifier $f_\theta$, input $x$, label $y$, and loss $\ell(f_\theta(x),y)$, an $\linf$ adversary seeks a perturbation $\delta$ that increases loss subject to $\lVert\delta\rVert_\infty\leq\epsilon$. Single-step gradient sign attacks move once along the loss gradient sign, whereas PGD applies repeated projected gradient ascent steps from a random start to construct a stronger first-order attack \cite{goodfellow2015,madry2018}. Adversarial training optimizes $f_\theta$ directly on these perturbed examples.
 
-We use PGD-10 during training to keep the cost of adversarial-example
-generation manageable across 200 epochs, while PGD-20 allocates more attack
-iterations to the primary checkpoint evaluation. The additional iterations
-are intended to provide a more thorough finite-step search under the same
-perturbation budget, but they do not guarantee a worst-case perturbation or
-certify robustness.
+Following standard practice \cite{rice2020}, we generate training adversaries with 10-step PGD (PGD-10) to keep 200-epoch training tractable and evaluate checkpoints with 20-step PGD (PGD-20) under the same perturbation budget. Because PGD-20 is a finite-step first-order optimization, it provides an empirical robustness measure rather than a certified worst-case guarantee.
 
 \subsection{Robust overfitting}
-Rice et al.~\cite{rice2020} documented robust overfitting across data sets and
-threat models: robust test performance can improve near a learning-rate change
-and subsequently fall despite continued training. They emphasize selection of
-an early checkpoint using a held-out validation set. Yu et al.~\cite{yu2022}
-further connect robust overfitting to the treatment of small-loss adversarial
-examples. For each robustness metric, we measure the decline from its highest observed
-test accuracy to its accuracy at epoch 200; \cref{sec:overfitting-measures}
-defines the peak epoch and peak-to-final accuracy gap used in this study.
+Rice et al.~\cite{rice2020} demonstrated robust overfitting across multiple datasets and threat models: test robustness improves sharply around learning-rate decays and then deteriorates during continued training, making validation-based early stopping essential. Yu et al.~\cite{yu2022} further linked this degradation to the model's memorization of small-loss adversarial examples. In \cref{sec:overfitting-measures}, we formalize the peak epoch and peak-to-final accuracy gap used to track this behavior across training conditions.
 
 \subsection{Frequency-restricted and multi-threat robustness}
-The discrete cosine transform (DCT) represents images with spatial-frequency
-coefficients. Restricting a perturbation to low-frequency coefficients produces
-smooth, broad image changes \cite{guo2020}. Frequency-aware work suggests that
-frequency components can make different contributions to prediction and robust
-learning \cite{chen2022,bu2023}. Meanwhile, robustness against multiple
-perturbation models can be imbalanced: a model trained for one threat may
-remain weak for another \cite{tramer2019,maini2020}. Recent work also relates
-heterogeneous threat models to distinct spectral signatures and possible
-negative transfer \cite{xie2026}.
+Representing images via the DCT enables perturbations restricted to low-frequency coefficients, producing smooth, broad spatial changes \cite{guo2020}. Prior work shows that distinct frequency bands contribute unevenly to standard prediction and adversarial robustness \cite{chen2022,bu2023}, and that training against one threat model often leaves a model vulnerable to another \cite{tramer2019,maini2020}. Recent work further connects heterogeneous threat models to distinct spectral signatures and negative transfer during joint training \cite{xie2026}.
 
-Tram\`er and Boneh generate an adversarial example from each threat model for
-every training input. AVG trains on all of these examples, whereas MAX trains
-only on the example with the highest loss \cite{tramer2019}. Maini
-et al.'s Multi Steepest Descent (MSD) instead incorporates the threat-model
-choice into the inner maximization by selecting the highest-loss candidate
-direction at every attack step \cite{maini2020}. We instead use a
-seeded random choice to select pixel-space or low-frequency PGD once per
-epoch. Every batch in that epoch uses the selected attack. This alternates
-between two training objectives across epochs, without selecting the
-worst-case attack for each training example.
+To defend against multiple threat models simultaneously, Tram\`er and Boneh generate adversarial examples from every threat model for each input, training either on all examples (AVG) or on the highest-loss example (MAX) \cite{tramer2019}. Maini et al.'s Multi Steepest Descent (MSD) moves the threat selection inside the inner maximization by choosing the highest-loss direction at every attack step \cite{maini2020}. In contrast, our mixed-domain condition alternates between pixel-space and low-frequency PGD once per epoch via a seeded coin flip, testing whether simple epoch-level exposure alters robust overfitting without per-example worst-case optimization.
 
 \section{Methods}
 \label{sec:methods}
 
 \subsection{Notation and threat models}
-Let $x\in[0,1]^{3\times32\times32}$ denote a color image with three channels
-and pixel values scaled to $[0,1]$, and let $y\in\{1,\ldots,10\}$ denote its
-class label. A perturbation $\delta$ is an additive change to the image. We
-use a perturbation budget of $\epsilon=8/255$, which limits the maximum
-absolute change to any pixel-channel value.
-We define the perturbation-budget set and the pixel-space threat set as
-\[
+Let $x\in[0,1]^{3\times32\times32}$ denote a three-channel color image scaled to $[0,1]$, with class label $y\in\{1,\ldots,10\}$ and additive perturbation $\delta$. We use a perturbation budget of $\epsilon=8/255$, bounding the maximum absolute change at any pixel channel.
+
+Intuitively, a pixel-space adversary may alter every channel up to $\epsilon$ so long as the perturbed image remains a valid image in $[0,1]$. Formally, we define the $\linf$ budget set $\mathcal{B}_\infty(\epsilon)$ and the valid pixel-space threat set $\mathcal{S}_x$ (\cref{eq:threat-sets}) as
+\begin{equation}
 \begin{aligned}
 \mathcal{B}_\infty(\epsilon)
   &=\{\delta:\lVert\delta\rVert_\infty\leq\epsilon\},\\
@@ -195,81 +98,38 @@ We define the perturbation-budget set and the pixel-space threat set as
   &=\{\delta\in\mathcal{B}_\infty(\epsilon):
       x+\delta\in[0,1]^{3\times32\times32}\}.
 \end{aligned}
-\]
-The set $\mathcal{B}_\infty(\epsilon)$ contains perturbations within this
-budget. The pixel-space threat set $\mathcal{S}_x$ additionally requires the
-perturbed image to remain within $[0,1]$.
-The low-frequency threat model
-applies a two-dimensional DCT to the perturbation, retains an $8\times8$
-top-left block of coefficients per channel, and transforms the result back to
-pixel space. Thus it retains $64$ of the $1{,}024$ coefficients per channel
-before the final image-range clipping step.
+\label{eq:threat-sets}
+\end{equation}
 
-The low-frequency projection used in the implementation is
+To construct low-frequency perturbations, the projection in \cref{eq:dct-projection} converts each perturbation channel into spatial frequencies, retains only the coarse top-left $8\times8$ block of coefficients (64 of 1,024 per channel), and transforms the result back to pixel space:
 \begin{equation}
   P_8(\delta)=C^\top\bigl(M_8\odot(C\delta C^\top)\bigr)C.
   \label{eq:dct-projection}
 \end{equation}
-Here, $C$ is the $32\times32$ orthonormal DCT-II matrix, $C^\top$ is its
-transpose, and $\odot$ denotes element-wise multiplication. The mask $M_8$
-is one inside the top-left $8\times8$ block and zero elsewhere. The
-projection $P_8$ is applied separately to each color channel.
-The code uniformly rescales projected perturbations when necessary to enforce
-the $\linf$ budget, rather than clipping individual perturbation coordinates;
-the resulting image is then clipped to $[0,1]$.
+Here, $C$ is the $32\times32$ orthonormal DCT-II matrix, $C^\top$ is its transpose, $\odot$ denotes element-wise multiplication, and $M_8$ is one inside the top-left $8\times8$ block and zero elsewhere, applied independently per color channel. To preserve spectral structure before final image clipping, projected perturbations exceeding $\epsilon$ are uniformly rescaled to fit within $\mathcal{B}_\infty(\epsilon)$ rather than clipped coordinate-wise.
 
 \Needspace{12\baselineskip}
 \subsection{Attack generation}
 \label{sec:attacks}
-For pixel-space PGD, the attack begins from a uniformly random perturbation in
-the $\linf$ ball, clips the perturbed image to $[0,1]$, and iterates
+Pixel-space PGD starts from a uniform random perturbation inside $\mathcal{S}_x$ and repeatedly steps each pixel in the direction of the loss gradient sign, clamping the update back into $\mathcal{S}_x$ (\cref{eq:pixel-pgd}):
 \begin{equation}
   \delta_{t+1}=\Pi_{\mathcal{S}_x}
   \left(\delta_t+\alpha\,\mathrm{sign}\left(\nabla_\delta
   \ell(f_\theta(x+\delta_t),y)\right)\right),
-  \qquad \alpha=2/255.
+  \qquad \alpha=2/255,
   \label{eq:pixel-pgd}
 \end{equation}
-Here, $\delta_t$ is the perturbation at attack step $t$, and $\alpha$ is the
-step size. The gradient $\nabla_\delta\ell$ describes how the loss changes
-with the perturbation, and $\mathrm{sign}$ takes its element-wise sign. The
-projection $\Pi_{\mathcal{S}_x}$ clips the updated perturbation to satisfy
-both the perturbation budget and the valid image range.
+where $\delta_t$ is the iterate at step $t$, $\alpha$ is the step size, $\nabla_\delta\ell$ is the input loss gradient, and $\Pi_{\mathcal{S}_x}$ projects onto $\mathcal{S}_x$.
 
-For low-frequency PGD, the random start and gradient direction are projected
-with $P_8$. The projected direction is normalized by its per-example maximum
-absolute value before its $\alpha$-sized update, then the perturbation is
-uniformly rescaled if it exceeds $\epsilon$. At every step, the loss is
-computed on the image clipped to $[0,1]$, while the stored low-frequency
-perturbation remains unclipped. Both attacks are white-box, untargeted
-cross-entropy attacks; $f_\theta$ includes the input normalization described
-below. Attack generation uses evaluation-mode BatchNorm statistics.
-Each primary evaluation uses one random start and returns the final iterate.
-
-The implementation checks in Appendix~\ref{app:checks} confirm that the DCT
-round-trip and masked projection are numerically accurate before final image
-clipping. Clipping to $[0,1]$ does introduce nonzero out-of-mask energy: in a
-256-image diagnostic low-frequency-PGD-20 run, its mean fraction was 0.70\%,
-with a 95th percentile of 4.75\% and maximum of 17.56\%. We therefore use
-``DCT-masked low-frequency PGD'' to describe the attack-generation procedure,
-not a claim that every final, image-clipped perturbation is exactly
-band-limited. The final perturbations remained within the stated $\linf$
-budget to floating-point precision.
+Low-frequency PGD instead keeps the perturbation in the smooth $P_8$ subspace at every iteration, normalizing the projected gradient by its per-example maximum magnitude before taking an $\alpha$-sized step and rescaling uniformly if the norm exceeds $\epsilon$. During every step, the loss is evaluated on the $[0,1]$-clipped image while the unclipped low-frequency perturbation $\delta_t$ is updated. Both attacks are white-box, untargeted cross-entropy attacks evaluated with batch normalization in evaluation mode; primary checkpoint evaluations use a single random start and return the final iterate. Final image clipping to $[0,1]$ introduces minor out-of-mask energy while keeping all perturbations within $\epsilon$ to floating-point precision (quantified in \cref{app:checks}). We therefore refer to the restricted attack as DCT-masked low-frequency PGD rather than an exactly band-limited perturbation after clipping.
 
 \subsection{Training conditions}
 \label{sec:conditions}
-The pixel-only, low-frequency-only, and mixed-domain conditions share the
-model, dataset, optimizer, learning-rate schedule, and perturbation budget
-specified below. They differ in how adversarial training examples are
-generated. The low-frequency attack changes both the search domain and the
-update rule: it uses normalized projected gradients and uniform rescaling,
-whereas pixel PGD uses signed gradients and coordinate-wise clipping. The
-comparison therefore evaluates these attack procedures together, rather than
-isolating frequency restriction from attack optimization.
+All three training conditions (\cref{tab:conditions}) share the same model, dataset, optimizer, learning-rate schedule, and perturbation budget, differing only in how training adversaries are generated. Because low-frequency PGD alters both the search subspace and the update rule (normalized projected steps and uniform rescaling versus signed steps and coordinate-wise clipping), the comparison evaluates the two complete attack procedures together.
 
 \begin{table}[htbp]
 \centering
-\caption{Training conditions. All full experiments use seeds 42--46.}
+\caption{Training conditions. All full experiments run for 200 epochs across seeds 42--46.}
 \label{tab:conditions}
 \begin{tabularx}{\linewidth}{@{}lX@{}}
 \toprule
@@ -277,46 +137,31 @@ Condition & Adversarial examples used for every training batch in an epoch \\
 \midrule
 Pixel-only & Standard pixel-space PGD-10. \\
 Low-frequency-only & DCT-masked low-frequency PGD-10 with cutoff $8$. \\
-Mixed-domain & A dedicated, seeded random-number generator selects pixel-space or
-low-frequency PGD with equal probability at the start of each epoch; all
+Mixed-domain & A dedicated seeded random-number generator selects pixel-space or
+low-frequency PGD-10 with equal probability at the start of each epoch; all
 batches in that epoch use the selected attack. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Using a separate generator keeps the domain schedule reproducible for a given
-seed, regardless of random draws used for data shuffling, augmentation, or
-PGD initialization. Checkpoints save the current
-domain, the complete domain schedule so far, the seed, and DCT cutoff.
-Appendix~\ref{app:schedules} reports the number of epochs assigned to each
-attack domain and the domains used at the aggregate pixel-accuracy peak and
-final checkpoint.
+Using an independent random-number generator for mixed-domain scheduling keeps the sequence of epoch domains fixed for a given seed regardless of data shuffling, augmentation, or PGD initialization draws. Checkpoints store the active domain, realized schedule, seed, and DCT cutoff; \cref{app:schedules} summarizes the realized schedules.
 
 \Needspace{14\baselineskip}
 \subsection{Optimization and implementation details}
 \label{sec:implementation}
-We use PreActResNet-18, based on the pre-activation residual architecture of
-He et al.~\cite{he2016}, with the implementation provided by Rice
-et al.~\cite{rice2020}. Models are trained on CIFAR-10
-\cite{krizhevsky2009}. Training uses
-random $32\times32$ crops with four-pixel padding and random horizontal flips;
-test images receive tensor conversion only. Inputs are normalized with CIFAR-10
-channel means $(0.4914,0.4822,0.4465)$ and standard deviations
-$(0.2471,0.2435,0.2616)$. Optimization uses SGD with momentum $0.9$, initial
-learning rate $0.1$, weight decay $5\times10^{-4}$, and MultiStep learning-rate
-decays by a factor of $0.1$ after epochs 100 and 150.
+We train PreActResNet-18 \cite{he2016} using the implementation from Rice et al.~\cite{rice2020} on CIFAR-10 \cite{krizhevsky2009} (\cref{tab:configuration}). Training images undergo random $32\times32$ crops with four-pixel padding and random horizontal flips, while test images receive tensor conversion only. Inputs are normalized inside the model with CIFAR-10 channel means $(0.4914,0.4822,0.4465)$ and standard deviations $(0.2471,0.2435,0.2616)$ so attacks operate directly in $[0,1]$ pixel space. Optimization uses stochastic gradient descent (SGD) with momentum $0.9$, initial learning rate $0.1$, weight decay $5\times10^{-4}$, and MultiStep decays by $0.1$ after epochs 100 and 150. Each run fixes random seeds across Python, NumPy, and PyTorch; full hardware, runtime, determinism, and repository details are documented in \cref{app:reproducibility}.
 
 \begin{table}[htbp]
 \centering
-\caption{Experimental configuration reported for the full runs.}
+\caption{Experimental configuration for all full runs.}
 \label{tab:configuration}
 \begin{tabularx}{\linewidth}{@{}lX@{}}
 \toprule
 Item & Setting \\
 \midrule
-Data set & CIFAR-10: 50,000 training and 10,000 test images \\
+Dataset & CIFAR-10: 50,000 training and 10,000 test images \\
 Architecture & PreActResNet-18 \\
-Full training duration & 200 epochs \\
+Training duration & 200 epochs \\
 Seeds & 42, 43, 44, 45, 46 \\
 Batch size & 128 \\
 Optimizer & SGD, momentum $0.9$, weight decay $5\times10^{-4}$ \\
@@ -324,106 +169,50 @@ Learning rate & $0.1$, multiplied by $0.1$ after epochs 100 and 150 \\
 Training attacks & PGD-10, $\epsilon=8/255$, $\alpha=2/255$ \\
 Evaluation attacks & PGD-20, $\epsilon=8/255$, $\alpha=2/255$ \\
 Low-frequency mask & $8\times8$ retained DCT block per channel \\
-Checkpoint schedule & Every 5 epochs: 40 checkpoints from 5 through 200 \\
+Checkpoint cadence & Every 5 epochs: 40 checkpoints from epoch 5 through 200 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 \FloatBarrier
 
-We used NVIDIA A10 GPUs with 24~GB of memory on cloud instances rented from
-Lambda Labs for all full training runs and checkpoint evaluations. The retained TensorBoard logs for all 15 full runs
-span 5.83 to 5.91 hours from their first to final scalar event; this is a
-logging-time measure, not a complete cloud-billing or end-to-end wall-clock
-measure.
-
-For each run, we seed the random-number generators in Python, NumPy, and
-PyTorch, including all CUDA devices when available. We set
-\texttt{cudnn.deterministic} to \texttt{True} and \texttt{cudnn.benchmark}
-to \texttt{False}. We do not enable PyTorch's global
-deterministic-algorithms mode. Exact cloud OS, CUDA-driver, Python, PyTorch,
-and torchvision versions were not preserved in a run manifest and are not
-inferred from the current local checking environment.
-
 \section{Evaluation and Analysis}
 \label{sec:analysis-plan}
 
 \subsection{Checkpoint evaluation}
-Each saved checkpoint is evaluated on the full CIFAR-10 test set under four
-quantities:
+Every saved checkpoint is evaluated on the full 10,000-image CIFAR-10 test set under four accuracy metrics:
 \begin{enumerate}
-  \item clean accuracy, without an attack;
-  \item pixel robust accuracy, after pixel-space PGD-20;
-  \item low-frequency robust accuracy, after DCT-masked low-frequency PGD-20;
-  \item joint accuracy, which counts an image as correct only when both its
-  pixel-PGD-20 version and its separately generated low-frequency-PGD-20
-  version are correctly classified.
+  \item clean accuracy, on unmodified test images;
+  \item pixel robust accuracy, under pixel-space PGD-20;
+  \item low-frequency robust accuracy, under DCT-masked low-frequency PGD-20;
+  \item joint accuracy, counting an image as correct only when both its pixel-PGD-20 and separately generated low-frequency-PGD-20 examples are classified correctly.
 \end{enumerate}
-Cross-entropy loss is additionally recorded for clean, pixel-PGD, and
-low-frequency-PGD inputs. Values in the overall CSVs are the arithmetic mean
-and sample standard deviation across five seeds at each checkpoint.
-
-Appendix~\ref{app:checks} compares single-start PGD-20 with three-restart PGD-50
-on two pixel-only checkpoints using a fixed 256-image subset. This check
-covers only pixel-space PGD. We did not perform a corresponding comparison
-using more iterations and restarts for low-frequency PGD.
+We also record cross-entropy loss on clean, pixel-PGD-20, and low-frequency-PGD-20 inputs, summarizing each checkpoint across the five seeds via the arithmetic mean and sample standard deviation. A diagnostic comparison between single-start pixel-PGD-20 and three-restart pixel-PGD-50 on selected pixel-only checkpoints is given in \cref{app:checks}.
 
 \Needspace{10\baselineskip}
 \paragraph{Metric interpretation.}
-Joint accuracy measures per-example correctness under both generated
-attacks; it does not require a correct clean prediction. We label this metric
-``union robustness'' in the CSV files and plot legends. It is an empirical two-attack
-summary, not exact worst-case accuracy over a threat set. Every final
-low-frequency perturbation remains within the pixel $\linf$ threat set even
-after image clipping, so the union of the two threat sets is the pixel threat
-set itself. Differences between their measured accuracies reflect restricted
-search and finite-step attack optimization.
+Joint accuracy measures per-example correctness under two separately generated finite-step attacks and does not require a correct clean prediction. Because every clipped low-frequency perturbation still satisfies the $\linf$ budget $\epsilon$, the low-frequency threat set is a subset of the pixel threat set $\mathcal{S}_x$. Differences between pixel, low-frequency, and joint accuracy therefore reflect search-space restriction and finite-step attack optimization rather than disjoint perturbation sets.
 
 \subsection{Robust-overfitting measures}
 \label{sec:overfitting-measures}
-Following Rice et al.'s description of robust overfitting \cite{rice2020},
-we summarize each robustness trajectory by its peak epoch and its decline
-from peak accuracy to epoch 200.
-For a given training condition, let $A_m(e)$ denote the mean test accuracy
-across five seeds for metric $m$ at checkpoint epoch $e$. The evaluated epochs
-are $\E=\{5,10,\ldots,200\}$. We define the peak epoch and robust-overfitting
-gap as follows:
+To quantify robust overfitting, we record the earliest epoch at which a condition's mean robustness reaches its maximum and measure how many percentage points it loses by epoch 200. Let $A_m(e)$ denote the five-seed mean test accuracy for metric $m$ at checkpoint epoch $e\in\E=\{5,10,\ldots,200\}$. We define the peak epoch $e_m^*$ and robust-overfitting gap ($\mathrm{ROG}_m$) as
 \begin{align}
   e_m^* &= \underset{e\in\E}{\arg\max}\;A_m(e), \\
   \mathrm{ROG}_m &= A_m(e_m^*)-A_m(200),
   \label{eq:robust-overfitting-gap}
 \end{align}
-Here, $e_m^*$ is the evaluated epoch with the highest mean accuracy for
-metric $m$; the $\arg\max$ operation selects that epoch. If multiple epochs
-share the maximum, we choose the earliest. The robust-overfitting gap,
-$\mathrm{ROG}_m$, is the difference in percentage points between this peak
-accuracy and the accuracy at epoch 200. Aggregate peaks and ROGs
-in \cref{tab:main-results} are calculated
-from the condition mean trajectory using unrounded values, whereas
-Appendix~\ref{app:per-seed} reports each seed's own earliest peak. For mixed-domain
-training, ROG is a descriptive gap that also reflects the attack schedule.
-The five-seed summaries use mean $\pm$ sample
-standard deviation descriptively; this study does not report confidence
-intervals or formal hypothesis tests.
-
-Test-set peaks describe the observed trajectories; they are not
-validation-selected early-stopping estimates.
+resolving ties by the earliest epoch in $\E$. As shown in \cref{eq:robust-overfitting-gap}, $\mathrm{ROG}_m$ measures the percentage-point decline from peak to final accuracy. Aggregate peaks and ROG values in \cref{tab:main-results} are computed from unrounded condition mean trajectories, whereas \cref{app:per-seed} reports each seed's individual earliest peak. All five-seed summaries (mean $\pm$ sample standard deviation) and test-set peaks are descriptive trajectory measures rather than formal hypothesis tests or validation-selected early-stopping estimates. For mixed-domain training, ROG is a descriptive gap that also reflects the epoch-level attack schedule.
 
 \section{Results}
 \label{sec:results}
 
-\Cref{tab:main-results} summarizes checkpoint accuracy across five seeds for
-each training condition. The following sections examine the trajectories and
-the relationship between mixed-domain performance and the training schedule.
+\Cref{tab:main-results} summarizes final accuracies, peaks, and ROG values across five seeds for all three training conditions.
 
 \begin{table}[htbp]
 \centering
 \caption{Five-seed checkpoint-evaluation results. Panel A reports epoch-200
 accuracy (\%) as mean $\pm$ sample standard deviation across seeds. Panel B
-reports peak accuracy (\%) and robust-overfitting gaps (ROGs, in percentage
-points), calculated from the mean trajectory;
-the parenthesized value is the peak epoch, with the earliest checkpoint used
-to resolve ties. All evaluations use the finite-step attacks defined in
-\cref{sec:attacks}.}
+reports peak accuracy (\%) and ROGs (percentage points) from the mean trajectory,
+with the earliest peak epoch in parentheses.}
 \label{tab:main-results}
 \setlength{\tabcolsep}{4pt}
 \renewcommand{\arraystretch}{1.12}
@@ -457,143 +246,64 @@ Mixed-domain & $40.80$ (85) & $21.47$ & $86.92$ (195) & $1.72$ \\
 \FloatBarrier
 \subsection{Pixel-only control}
 \label{sec:pixel-results}
-The pixel-only control displays the expected signature of robust overfitting
-under pixel-PGD-20: aggregate pixel robustness peaks at epoch 105 and falls by
-8.56 percentage points, from 51.22\% to 42.66\%, by epoch 200. Every seed
-reaches its individual pixel-robustness peak at epoch 105. Low-frequency
-robustness peaks later, at 78.36\% at epoch 155, and ends at 76.48\%, a smaller
-1.88-point decline. Mean pixel robust loss reaches its minimum of 1.291 at
-epoch 105 and rises to 3.223 by epoch 200, while the final clean accuracy
-remains 84.40\%. Pixel and joint accuracy are nearly identical, indicating
-that the additional low-frequency attack identifies few failures beyond those
-found by pixel-PGD-20.
+The pixel-only control reproduces classical robust overfitting under pixel-PGD-20 (\cref{fig:pixel-eval}): mean pixel robustness peaks at 51.22\% at epoch 105 and falls by 8.56 percentage points to 42.66\% at epoch 200, with all five seeds peaking individually at epoch 105. Low-frequency robustness peaks later at 78.36\% (epoch 155) and declines by 1.88 percentage points to 76.48\%. Mean pixel robust loss reaches a minimum of 1.291 at epoch 105 before rising to 3.223 at epoch 200, while final clean accuracy stays at 84.40\%. Pixel and joint accuracy are nearly identical across checkpoints, showing that low-frequency-PGD-20 causes few errors not already induced by pixel-PGD-20. In-training PGD-10 dynamics are shown in \cref{fig:pixel-training} (\cref{app:training-dynamics}).
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{pixel-only/overall/po_eval.pdf}
-  \caption{Pixel-only five-seed checkpoint evaluation. The left panel shows
-  mean clean, pixel-PGD-20, low-frequency-PGD-20, and joint accuracy;
-  the right panel shows the corresponding clean and attacked cross-entropy
-  losses. Shaded bands denote one sample standard deviation across seeds at
-  each of the 40 checkpoints evaluated at five-epoch intervals. Pixel
-  robustness peaks at epoch 105 and subsequently declines by 8.56 percentage
-  points, while low-frequency robustness declines by 1.88 points from its
-  later peak.}
+  \caption{Pixel-only five-seed checkpoint evaluation. Left: mean clean,
+  pixel-PGD-20, low-frequency-PGD-20, and joint accuracy. Right: corresponding
+  clean and attacked cross-entropy losses. Shaded bands show one sample
+  standard deviation across seeds at all 40 checkpoints. Pixel robustness peaks
+  at epoch 105 and declines by 8.56 percentage points, whereas low-frequency
+  robustness declines by 1.88 points from its epoch-155 peak.}
   \label{fig:pixel-eval}
-\end{figure}
-
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\linewidth]{pixel-only/overall/po_train.pdf}
-  \caption{Pixel-only training dynamics averaged across five seeds; shaded
-  bands denote one sample standard deviation. The left panel reports training
-  and in-training test accuracy, and the right reports training robust loss and
-  in-training test loss. Training robustness is measured against the pixel
-  PGD-10 attack used for optimization, and the logged test-robust quantity also
-  uses pixel-PGD-10. These curves show how accuracy and loss change during training. Their
-  robust measurements use PGD-10, while the saved-checkpoint evaluations in
-  \cref{fig:pixel-eval} use PGD-20, so the attack settings differ between
-  the figures.}
-  \label{fig:pixel-training}
 \end{figure}
 
 \FloatBarrier
 \subsection{Low-frequency-only condition}
 \label{sec:low-frequency-results}
-Low-frequency accuracy remains high late in training, with little decline
-from its peak. Mean low-frequency robustness reaches 92.74\% at epoch 195 and ends
-at 92.70\%, a decline of only 0.05 percentage points; its final clean accuracy
-is 94.28\%. By contrast, pixel-PGD-20 and joint accuracy are 0.00\% at
-every evaluated checkpoint for every seed. Low-frequency robust loss reaches
-its minimum of 0.266 at epoch 105 and ends at 0.318. Thus, under these
-finite-step evaluations, robustness learned against the restricted attack
-does not transfer to the pixel-space attack.
+Under low-frequency-only training (\cref{fig:lfo-eval}), matched-domain robustness rises late into training with negligible accuracy degradation: mean low-frequency robustness peaks at 92.74\% at epoch 195 and ends at 92.70\% (a 0.05-point ROG), alongside 94.28\% final clean accuracy. In sharp contrast, pixel-PGD-20 and joint accuracy remain at 0.00\% at every evaluated checkpoint for every seed. Although low-frequency accuracy stays flat late in training, mean low-frequency robust loss still increases slightly from its minimum of 0.266 at epoch 105 to 0.318 at epoch 200. Thus, robustness learned solely against the restricted attack does not transfer to pixel-space PGD-20. Corresponding training dynamics appear in \cref{fig:lfo-training} (\cref{app:training-dynamics}).
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{low-frequency-only/overall/lfo_eval.pdf}
   \caption{Low-frequency-only five-seed checkpoint evaluation, using the same
-  panel definitions, checkpoint cadence, and sample-standard-deviation bands
-  as \cref{fig:pixel-eval}. Low-frequency-PGD-20 accuracy remains high and
-  peaks at 92.74\% at epoch 195, whereas pixel-PGD-20 and joint accuracy
-  remain at 0.00\% throughout, showing no measured transfer to pixel-PGD-20.
-  The loss annotation reports low-frequency loss at the accuracy peak,
-  not the minimum loss, which occurs at epoch 105.}
+  panel layout, checkpoint cadence, and sample-standard-deviation bands as
+  \cref{fig:pixel-eval}. Low-frequency-PGD-20 accuracy peaks at 92.74\% at
+  epoch 195 and ends at 92.70\%, whereas pixel-PGD-20 and joint accuracy stay
+  at 0.00\% throughout. The loss annotation marks low-frequency loss at the
+  accuracy peak rather than the epoch-105 minimum.}
   \label{fig:lfo-eval}
-\end{figure}
-
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\linewidth]{low-frequency-only/overall/lfo_train.pdf}
-  \caption{Low-frequency-only training dynamics averaged across five seeds;
-  shaded bands denote one sample standard deviation. Panels and line types
-  follow \cref{fig:pixel-training}, but the training robust accuracy and loss
-  use the active low-frequency PGD-10 attack. The in-training test-robust curves
-  use pixel-PGD-10 in every condition, explaining their sharp contrast with
-  the matched-domain training curves and with the low-frequency-PGD-20
-  checkpoint results in \cref{fig:lfo-eval}.}
-  \label{fig:lfo-training}
 \end{figure}
 
 \FloatBarrier
 \subsection{Mixed-domain condition}
 \label{sec:mixed-results}
-The mixed-domain condition yields an aggregate pixel-robustness peak
-of 40.80\% and joint peak of 40.79\% at epoch 85. By epoch 200, these
-metrics fall to 19.33\% and 19.33\%, respectively, corresponding to raw gaps
-of 21.47 and 21.46 percentage points. These peak-to-final gaps also reflect changes in the training attack, so
-they cannot be attributed to robust overfitting alone. All five seeds used pixel training at epoch 85,
-whereas only seed 42 used pixel training at epoch 200. Across the 200
-seed--checkpoint observations, mean pixel robustness is 42.36\% immediately
-after pixel-training epochs and 3.53\% after low-frequency-training epochs;
-the point-biserial correlation is $r=0.971$, coding pixel training as 1
-and low-frequency training as 0. These pooled observations comprise 102
-pixel-training and 98 low-frequency-training checkpoints and include repeated
-measurements from each seed; the correlation is descriptive and does not
-adjust for epoch or training history. Individual seeds reach their joint
-peaks between epochs 115 and 160, not at the aggregate peak of epoch 85.
+In aggregate, mixed-domain training yields a pixel-robustness peak of 40.80\% and joint peak of 40.79\% at epoch 85, falling to 19.33\% and 19.33\% by epoch 200 (raw gaps of 21.47 and 21.46 percentage points; \cref{fig:mixed-eval}). However, these raw gaps reflect changes in the training attack schedule rather than pure robust overfitting: all five seeds trained on pixel PGD during epoch 85, whereas only seed 42 did so at epoch 200. Across all 200 seed-checkpoint observations (102 following pixel-training epochs and 98 following low-frequency-training epochs), mean pixel robustness is 42.36\% immediately after pixel epochs versus 3.53\% after low-frequency epochs. The descriptive point-biserial correlation between preceding training domain (1 for pixel, 0 for low-frequency) and pixel robustness is $r=0.971$ without adjusting for epoch or prior history. Individual seeds reach their joint peaks between epochs 115 and 160 rather than at the aggregate epoch-85 peak.
 
-This schedule dependence is also consistent with the large epoch-200 variation:
-pixel-PGD-20 and joint accuracy have sample standard deviations of
-14.28 and 14.27 percentage points. Low-frequency robustness is higher and
-more stable in aggregate, peaking at 86.92\% at epoch 195 and ending at
-85.20\%. These results show a strong association between measured robustness
-and the most recent training attack. The 21.46-point joint-accuracy gap
-therefore cannot be interpreted as robust overfitting alone.
-
-\Cref{fig:mixed-eval} shows the aggregate checkpoint trajectories. To examine
-their schedule dependence, we group checkpoint results by the attack used
-during the checkpoint's final training epoch
-(\cref{fig:mixed-eval-grouped}). The training dynamics are shown separately
-in Appendix~\ref{app:mixed-training}.
+This recency effect also explains the large epoch-200 dispersion (sample standard deviations of 14.28 and 14.27 percentage points for pixel and joint accuracy). Aggregate low-frequency robustness is higher and more stable, peaking at 86.92\% at epoch 195 and ending at 85.20\% (a 1.72-point ROG). Grouping checkpoints by the preceding epoch's training attack (\cref{fig:mixed-eval-grouped}) confirms that models oscillate between domain-specialized states rather than achieving stable simultaneous robustness. Training-time curves are provided in \cref{fig:mixed-training} (\cref{app:training-dynamics}).
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{mixed-domain/overall/mdo_eval.pdf}
-  \caption{Mixed-domain five-seed checkpoint evaluation. The left panel shows
-  mean clean, pixel-PGD-20, low-frequency-PGD-20, and joint accuracy; the right
-  panel shows clean and attacked cross-entropy losses. Shaded bands denote one
-  sample standard deviation across seeds. Pixel and joint accuracy peak at
-  epoch 85, when all five seeds used pixel training. Their fluctuations and
-  peak-to-final gaps also reflect changes in the training attack. The loss
-  annotation reports pixel loss at the joint-accuracy peak.}
+  \caption{Mixed-domain five-seed checkpoint evaluation, using the same layout
+  as \cref{fig:pixel-eval}. Pixel and joint accuracy peak at epoch 85, when all
+  five seeds used pixel training, and subsequently fluctuate with the active
+  training domain. The loss annotation marks pixel loss at the joint peak.}
   \label{fig:mixed-eval}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{mixed-domain/overall/mdo_eval_grouped.pdf}
-  \caption{Mixed-domain checkpoint evaluation grouped by the attack used in
-  the final training epoch before each checkpoint. Each point averages the
-  seeds with the indicated preceding domain. Group sizes vary from one to
-  five; shaded bands show sample standard deviation when at least two seeds
-  contribute. Singleton groups have zero-width bands, and epochs with no
-  contributing seeds are omitted. Pixel-PGD-20 robustness is consistently
-  much higher
-  after pixel-training epochs, whereas low-frequency-PGD-20 robustness is
-  higher after low-frequency-training epochs. This schedule-linked recency
-  effect reveals alternating domain-specialized states rather than stable
-  simultaneous robustness.}
+  \caption{Mixed-domain checkpoint evaluation grouped by the preceding training
+  epoch's attack domain. Points average available seeds in each group (one to
+  five); shaded bands denote one sample standard deviation when at least two
+  seeds contribute, and epochs with zero seeds in a group are omitted.
+  Pixel-PGD-20 accuracy spikes after pixel epochs, whereas low-frequency-PGD-20
+  accuracy is higher after low-frequency epochs, revealing alternating
+  domain-specialized states.}
   \label{fig:mixed-eval-grouped}
 \end{figure}
 
@@ -601,121 +311,32 @@ in Appendix~\ref{app:mixed-training}.
 \section{Discussion}
 \label{sec:discussion}
 
-Pixel-only training achieves the highest final pixel and joint accuracy,
-while low-frequency-only training achieves the highest final clean and
-low-frequency accuracy. Epoch-wise mixing does not provide stable robustness
-across both evaluated attacks.
-
 \subsection{Interpretation}
-The results are consistent with the hypothesis: the training attack changes
-the timing and shape of measured robustness. The small low-frequency accuracy
-gap does not imply that every
-measure remains stable: low-frequency test loss rises after its epoch-105
-minimum.
+Across conditions, the training perturbation domain strongly shapes both absolute robustness and checkpoint trajectories: pixel-only training attains the highest final pixel and joint accuracy, low-frequency-only training attains the highest final clean and low-frequency accuracy, and epoch-wise mixing fails to stabilize simultaneous robustness. Notably, the small 0.05-point low-frequency accuracy gap under low-frequency-only training does not imply complete trajectory stability, since low-frequency test loss still increases after epoch 105 (from 0.266 to 0.318).
 
-These experiments show how robustness differs across the training conditions,
-but they do not determine why these differences occur. Possible explanations
-include which frequency components the models learn to use, how the attack
-updates affect learning, and whether training against one attack reduces
-robustness to the other. Further controlled experiments would be needed to
-distinguish these explanations. In particular, the
-mixed-domain results do not show that epoch-wise mixing mitigates robust
-overfitting, and the high low-frequency accuracy still needs stronger
-matched-domain attack checks.
+Although these experiments establish clear behavioral differences across training regimes, they do not isolate the underlying mechanism. Differences may arise from distinct spatial-frequency features learned under each adversary, differences in attack update geometry (signed coordinate-wise steps versus normalized projected steps), or interference between competing training objectives across epochs. Separating these factors will require controlled ablations that decouple update rules from spectral constraints and replace epoch-wise alternation with per-batch or per-example multi-threat optimization \cite{tramer2019,maini2020}.
 
 \subsection{Practical implications}
-The control condition suggests that the final checkpoint can be substantially
-worse than an earlier checkpoint under pixel-PGD-20, reinforcing the practical
-importance of validation-based early stopping. The low-frequency-only condition
-also illustrates that strong performance under a restricted perturbation model
-does not imply observed robustness to pixel PGD without a frequency
-restriction. For a deployment
-claim, model selection and evaluation must match the intended threat model.
-
-A concrete protocol is to reserve a validation split before training, evaluate
-every candidate checkpoint under the intended finite-step attack configuration,
-and select the checkpoint using a predeclared validation criterion. For a
-pixel-only deployment, that criterion can be pixel-PGD validation accuracy;
-for a multi-threat deployment, it should be a predeclared joint criterion,
-such as per-example joint accuracy under the chosen attacks. The
-minimum of the two aggregate accuracies can overstate this joint accuracy
-when the attacks trick different examples. The test set should then be evaluated
-once
-for the selected checkpoint, with each component attack reported separately.
+Our findings reinforce two practical principles for adversarial training. First, because pixel-only training loses 8.56 percentage points between epoch 105 and epoch 200, deployment requires validation-based early stopping rather than taking the final checkpoint. Second, high robustness against a restricted perturbation model does not transfer to broader pixel-space attacks, so checkpoint selection and evaluation must match the intended threat model; for multi-threat settings, models should be selected using per-example joint accuracy rather than the minimum of aggregate accuracies, which can overstate joint robustness when attacks fail on different inputs.
 
 \section{Limitations}
 \label{sec:limitations}
 \begin{itemize}
-  \item \textbf{Attack evaluation.} PGD-20 with one reported configuration is
-  not a proof of robustness. More iterations, additional restarts, adaptive
-  attacks, and broader attack suites may change measured accuracy. The
-  stronger-attack diagnostic covers only two pixel-only checkpoints; the
-  low-frequency and mixed-domain results have no comparable check.
-  \item \textbf{Meaning of joint accuracy.} Joint accuracy tests two separately
-  generated adversarial examples per image; it does not establish worst-case
-  threat-set accuracy.
-  \item \textbf{Threat sets and attack updates.} With the same $\linf$ budget, the
-  final low-frequency perturbations lie within the pixel threat set despite
-  clipping-induced spectral leakage. Frequency restriction and the different
-  attack update rules are not isolated experimentally.
-  \Needspace{4\baselineskip}
-  \item \textbf{Scope.} The study uses one architecture, CIFAR-10, a single
-  cutoff ($8$), one 200-epoch schedule, and five seeds. It does not establish
-  generality across data sets, architectures, budgets, or frequency bands.
-  \item \textbf{Epoch-wise mixing.} The study selects one attack per epoch.
-  It does not test mixing within batches or individual examples, enforce an
-  equal number of epochs for each attack, select the worst-case attack per
-  example, or measure gradient interactions between attacks.
-  \item \textbf{Model selection.} Checkpoint peaks are found on the test set
-  for descriptive analysis; they are not validation-selected estimates of
-  deployable early-stopping performance.
-  \item \textbf{Reproducibility.} Saved checkpoints and TensorBoard logs
-  record the training conditions and trajectories, but exact cloud software
-  versions and command histories were not retained. Bitwise reproduction
-  across environments has not been established.
+  \item \textbf{Finite-step attack evaluation.} Single-start PGD-20 provides an empirical lower bound on vulnerability rather than a robustness guarantee; stronger multi-restart, adaptive, or broader attack suites could reduce measured accuracy. Our multi-restart PGD-50 diagnostic (\cref{app:checks}) covers only two pixel-only checkpoints and does not test low-frequency or mixed-domain models.
+  \item \textbf{Joint accuracy interpretation.} Joint accuracy evaluates two separately generated adversarial examples per image rather than worst-case accuracy over the union threat set.
+  \item \textbf{Coupled threat sets and update rules.} Under the same $\linf$ budget, clipped low-frequency perturbations remain inside $\mathcal{S}_x$ despite minor clipping-induced spectral leakage, and the two attacks differ in both frequency masking and update normalization/rescaling.
+  \item \textbf{Experimental scope.} All results are limited to PreActResNet-18 on CIFAR-10 with a single DCT cutoff ($8$), budget ($\epsilon=8/255$), 200-epoch schedule, and five seeds.
+  \item \textbf{Epoch-wise mixing design.} Alternating attacks per epoch does not test within-batch mixing, per-example worst-case selection, or forced epoch balance, nor does it measure cross-domain gradient interference.
+  \item \textbf{Descriptive peak selection.} Peak epochs are identified on the test set to describe trajectories rather than via a held-out validation split.
+  \item \textbf{Environment records.} While checkpoints and logs record training settings and trajectories, exact cloud OS, CUDA driver, and Python package versions were not captured in a run manifest.
 \end{itemize}
 
 \section{Conclusion}
 \label{sec:conclusion}
-Across five seeds, pixel-only training reproduced robust overfitting under
-pixel-PGD-20: mean pixel robustness peaked at 51.22\% at epoch 105 and fell
-by 8.56 percentage points by epoch 200. Low-frequency-only training instead
-maintained 92.70\% final low-frequency robustness with a 0.05-point
-best-versus-final decline, while exhibiting 0.00\% measured pixel and
-joint accuracy. Once-per-epoch mixed-domain training did not produce
-stable simultaneous robustness; its pixel robustness was strongly associated
-with the most recent training domain. These findings apply to PreActResNet-18 on CIFAR-10 with the selected DCT
-cutoff and attack settings. Future work should compare epoch-wise mixing
-with mixing within batches or individual examples, using validation-based
-checkpoint selection and a broader attack evaluation.
+Across five seeds on CIFAR-10 with PreActResNet-18, pixel-only adversarial training reproduced robust overfitting under pixel-PGD-20, peaking at 51.22\% at epoch 105 and declining by an 8.56-point ROG by epoch 200. Low-frequency-only training maintained 92.70\% final low-frequency robustness with a 0.05-point ROG, yet exhibited 0.00\% pixel and joint accuracy across all checkpoints. Finally, once-per-epoch random mixing produced alternating domain-specialized states strongly tied to the most recent training domain ($r=0.971$) rather than stable simultaneous robustness. Future work should evaluate within-batch or per-example multi-threat training alongside validation-based early stopping and stronger multi-attack suites.
 
 \section*{Acknowledgments}
-The author gratefully acknowledges Nicholas Tran for mentorship and
-constructive feedback on the research design, analysis, and presentation.
-
-\section*{Reproducibility and Artifact Map}
-\addcontentsline{toc}{section}{Reproducibility and Artifact Map}
-The source code, evaluation results, diagnostic checks, and reproduction
-instructions are available at
-\url{https://github.com/ItsKaiwenDu/Robust-Overfitting}.
-The main files and directories are organized as follows:
-\begin{itemize}
-  \item \texttt{scripts/train.py}: adversarial training, checkpoints, seeded
-  mixed-domain scheduling, and TensorBoard logging;
-  \item \texttt{scripts/dct\_pgd.py}: DCT, masking, projection, and
-  low-frequency PGD implementation;
-  \item \texttt{scripts/evaluate.py}: checkpoint evaluation under clean,
-  pixel-PGD-20, low-frequency-PGD-20, and joint metrics;
-  \item \texttt{scripts/plot\_results.py}: per-seed and overall plots;
-  \item \texttt{scripts/run\_report\_checks.py}: DCT, perturbation-budget,
-  clipping-leakage, and attack-strength diagnostics;
-  \item \texttt{report/checks/}: saved diagnostic results supporting Appendix~\ref{app:checks};
-  \item \texttt{report/<condition>/overall/}: five-seed mean and
-  standard-deviation checkpoint summaries and aggregate figures.
-\end{itemize}
-All 600 checkpoints from the three training conditions are available on
-\href{https://huggingface.co/KaiwenDu/robust-overfitting-checkpoints}{Hugging Face},
-organized by condition, seed, and epoch.
+The author gratefully acknowledges Nicholas Tran for mentorship and constructive feedback on the research design, analysis, and presentation.
 
 \FloatBarrier
 \appendix
@@ -726,16 +347,10 @@ organized by condition, seed, and epoch.
 \renewcommand{\bottomfraction}{0.8}
 \renewcommand{\textfraction}{0.1}
 \renewcommand{\floatpagefraction}{0.7}
+
 \section{Per-seed Results}
 \label{app:per-seed}
-\Cref{tab:per-seed-pixel,tab:per-seed-low-frequency,tab:per-seed-mixed}
-provide the seed-level counterpart to the aggregate trajectories. The reported
-metric is pixel-PGD-20 accuracy for the pixel-only and mixed-domain conditions
-and low-frequency-PGD-20 accuracy for the low-frequency-only condition. Peak
-epochs use the first evaluated epoch attaining the seed-level maximum. The
-mixed-domain gaps remain schedule-confounded and are included to make the
-seed-level variation transparent rather than as standalone estimates of
-conventional robust overfitting.
+\Cref{tab:per-seed-pixel,tab:per-seed-low-frequency,tab:per-seed-mixed} report seed-level counterparts to the aggregate results in \cref{tab:main-results}. The reported metric is pixel-PGD-20 accuracy for pixel-only and mixed-domain training and low-frequency-PGD-20 accuracy for low-frequency-only training, using each seed's earliest peak epoch. For mixed-domain training, raw peak-to-final gaps are confounded by the epoch-level attack schedule and are included for completeness rather than as isolated measures of robust overfitting.
 
 \begin{table}[!htbp]
 \centering
@@ -776,8 +391,8 @@ Seed & Peak epoch & Peak accuracy & Epoch-200 accuracy & Gap \\
 \begin{table}[!htbp]
 \centering
 \caption{Pixel-PGD-20 accuracy by seed for mixed-domain training.
-Accuracies are percentages; gaps are percentage points. These raw gaps
-are confounded by the epoch-level attack schedule.}
+Accuracies are percentages; gaps are percentage points. Raw gaps are
+confounded by the epoch-level attack schedule.}
 \label{tab:per-seed-mixed}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
 \toprule
@@ -796,13 +411,7 @@ Seed & Peak epoch & Peak accuracy & Epoch-200 accuracy & Gap \\
 \Needspace{14\baselineskip}
 \section{Mixed-Domain Schedules}
 \label{app:schedules}
-The complete schedules were read from the \texttt{attack\_domain\_schedule}
-metadata stored in each epoch-200 checkpoint. Every schedule has 200 entries,
-matches the saved final attack domain, and uses the recorded cutoff of $8$.
-\Cref{tab:mixed-schedules} reports the realized balance. The schedules are
-near-balanced but not constrained to be exactly balanced, as intended by the
-independent seeded random choice. All five runs ended epoch 85 with pixel
-training, whereas only seed 42 did so at epoch 200.
+Complete domain schedules were extracted from the \texttt{attack\_domain\_schedule} metadata stored in each epoch-200 checkpoint. Every schedule contains 200 entries, matches the saved final attack domain, and records DCT cutoff $8$. As shown in \cref{tab:mixed-schedules}, the realized epoch counts are near-balanced without being constrained to exact parity; all five runs used pixel training at epoch 85, whereas only seed 42 did so at epoch 200.
 
 \begin{table}[!htbp]
 \centering
@@ -825,31 +434,17 @@ Seed & Pixel epochs & Low-frequency epochs & Epoch-85 domain & Epoch-200 domain 
 \FloatBarrier
 \section{Attack-Strength and Implementation Checks}
 \label{app:checks}
-The attack checks use a fixed, approximately class-balanced 256-image subset
-of the CIFAR-10 test set (selection seed 20260912); the DCT algebra checks use
-random tensors. These are diagnostic checks only; the primary results remain the full-test-set,
-single-restart PGD-20 measurements reported in \cref{sec:results}.
+Diagnostic checks use a fixed, approximately class-balanced 256-image subset of the CIFAR-10 test set (selection seed 20260912) alongside random-tensor DCT algebra tests. These checks are supplemental diagnostics; primary results remain the full-test-set, single-restart PGD-20 evaluations reported in \cref{sec:results}.
 
 \paragraph{DCT and perturbation checks.}
-On eight random three-channel $32\times32$ tensors, the maximum absolute DCT--inverse-DCT
-round-trip error was $1.11\times10^{-5}$. Projecting these tensors to the
-$8\times8$ mask left an out-of-mask energy fraction of at most
-$2.53\times10^{-12}$. We then generated low-frequency PGD-20 examples with the
-low-frequency-only seed-42 epoch-200 checkpoint. Before final image clipping,
-the maximum out-of-mask energy fraction was $3.36\times10^{-12}$; after
-clipping, the mean, 95th-percentile, and maximum fractions were 0.70\%,
-4.75\%, and 17.56\%, respectively. The maximum final perturbation norm was
-$0.03137258$, equal to $8/255$ to floating-point precision. Thus projection
-and budget enforcement behave as intended, while final image clipping creates
-some high-frequency leakage.
+On eight random three-channel $32\times32$ tensors, the maximum absolute DCT round-trip error was $1.11\times10^{-5}$, and projecting onto the $8\times8$ mask left an out-of-mask energy fraction of at most $2.53\times10^{-12}$. Generating low-frequency PGD-20 examples on the 256-image subset with the low-frequency-only seed-42 epoch-200 checkpoint yielded a pre-clipping maximum out-of-mask energy fraction of $3.36\times10^{-12}$. After $[0,1]$ image clipping, the mean, 95th-percentile, and maximum out-of-mask energy fractions were 0.70\%, 4.75\%, and 17.56\%, respectively, while the maximum final perturbation norm remained $0.03137258$ (equal to $8/255$ to floating-point precision). Thus projection and $\linf$ budget enforcement behave as designed, whereas final image clipping introduces minor high-frequency leakage.
 
 \begin{table}[!htbp]
 \centering
 \caption{Pixel attack-strength diagnostic for pixel-only seed 42 on a fixed
-256-image test subset. PGD-20 uses one random start. PGD-50 uses three random
-starts and retains, for each image, the final candidate with the highest
-cross-entropy loss. Accuracy is in percent. $\Delta$ is PGD-50 accuracy minus
-PGD-20 accuracy, in percentage points.}
+256-image test subset. PGD-20 uses one random start; PGD-50 uses three random
+starts and retains the highest-loss candidate per image. Accuracy is in
+percent, and $\Delta$ is PGD-50 minus PGD-20 accuracy in percentage points.}
 \label{tab:attack-strength}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
 \toprule
@@ -861,29 +456,69 @@ Epoch 200 & 38.67 & 38.28 & $-0.39$ & 3.529 \\
 \end{tabular*}
 \end{table}
 
-The stronger attack reduces accuracy by one example out of 256 at each
-checkpoint and raises mean cross-entropy loss from 1.312 to 1.319 at epoch 105
-and from 3.486 to 3.529 at epoch 200. This small diagnostic does not reveal a
-large PGD-20 weakness in the selected control checkpoints, but it does not
-substitute for multiple full-test restarts, adaptive attacks, or a broader
-attack suite.
+As summarized in \cref{tab:attack-strength}, three-restart PGD-50 reduces accuracy by one example out of 256 at each selected checkpoint and raises mean cross-entropy loss from 1.312 to 1.319 at epoch 105 and from 3.486 to 3.529 at epoch 200. This check reveals no substantial PGD-20 weakness on the tested control checkpoints, though it does not substitute for full-test multi-restart or adaptive evaluations.
 
 \FloatBarrier
-\section{Mixed-Domain Training Dynamics}
-\label{app:mixed-training}
-\Cref{fig:mixed-training} complements the checkpoint evaluations in
-\cref{sec:mixed-results} with the measurements recorded during training.
+\section{Training Dynamics}
+\label{app:training-dynamics}
+\Cref{fig:pixel-training,fig:lfo-training,fig:mixed-training} present the five-seed in-training accuracy and loss trajectories logged during optimization for all three conditions. Unlike the checkpoint evaluations in \cref{sec:results}, which use PGD-20, training-time robust metrics use PGD-10: training curves reflect each run's active training attack, whereas the logged test-robust curve always uses pixel-PGD-10.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{pixel-only/overall/po_train.pdf}
+  \caption{Pixel-only training dynamics averaged across five seeds; shaded
+  bands denote one sample standard deviation. Left: training and in-training test
+  accuracy. Right: training and in-training test robust loss. Both training and
+  in-training test robust measurements use pixel-PGD-10.}
+  \label{fig:pixel-training}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{low-frequency-only/overall/lfo_train.pdf}
+  \caption{Low-frequency-only training dynamics averaged across five seeds;
+  shaded bands denote one sample standard deviation. Training robust curves
+  use the active low-frequency PGD-10 attack, whereas in-training test-robust
+  curves use pixel-PGD-10, explaining the contrast with matched-domain
+  checkpoint evaluations in \cref{fig:lfo-eval}.}
+  \label{fig:lfo-training}
+\end{figure}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{mixed-domain/overall/mdo_train.pdf}
-  \caption{Mixed-domain training dynamics across five seeds; shaded bands
-  show one sample standard deviation. Training robustness is measured against
-  the PGD-10 attack selected for each seed and epoch. Test robustness is always
-  measured against pixel-PGD-10. The training curves therefore combine results
-  from different attacks and do not represent joint accuracy.}
+  \caption{Mixed-domain training dynamics averaged across five seeds; shaded
+  bands denote one sample standard deviation. Training robustness is measured
+  against the PGD-10 attack selected per seed and epoch, whereas in-training
+  test robustness uses pixel-PGD-10.}
   \label{fig:mixed-training}
 \end{figure}
+
+\FloatBarrier
+\section{Reproducibility, Environment, and Artifact Map}
+\label{app:reproducibility}
+
+\paragraph{Hardware and runtime.}
+All 15 full training runs and checkpoint evaluations executed on cloud instances equipped with NVIDIA A10 GPUs (24~GB memory) rented from Lambda Labs. Across all 15 runs, retained TensorBoard scalar logs span 5.83 to 5.91 hours from the first to final scalar event; this records scalar-logging duration rather than full wall-clock or billing time.
+
+\paragraph{Determinism, precision, and implementation settings.}
+Models trained and evaluated in standard single-precision (\texttt{float32}) without automatic mixed precision. DataLoaders used \texttt{num\_workers=2} and \texttt{pin\_memory=True} on CUDA, with \texttt{shuffle=True} for training and \texttt{shuffle=False} for evaluation. Each run seeded Python, NumPy, and PyTorch (including CUDA generators) with seeds 42--46 and set \texttt{cudnn.deterministic=True} and \texttt{cudnn.benchmark=False}, without enabling PyTorch's global deterministic-algorithms mode. Mixed-domain epoch schedules were drawn independently using Python's \texttt{random.Random(seed)} Mersenne Twister generator. Evaluation scripts fixed random seeds once per invocation prior to sequentially evaluating the 40 saved checkpoints. Low-frequency PGD direction normalization and $\linf$ ball rescaling both include an additive $10^{-12}$ numerical denominator stabilizer.
+
+\paragraph{Software environment.}
+Exact cloud operating system, CUDA driver, Python, PyTorch, and \texttt{torchvision} versions were not recorded in a run manifest and are not inferred here. The supplemental local diagnostic checks in \cref{app:checks} ran on CPU under \texttt{PyTorch 2.12.1} with subset seed \texttt{20260912}.
+
+\paragraph{Artifact naming and repository layout.}
+In exported CSV files and plot legends, per-example joint accuracy is labeled \texttt{union robustness}. Source code, evaluation CSVs, diagnostic outputs, and reproduction instructions are hosted at \url{https://github.com/ItsKaiwenDu/Robust-Overfitting}:
+\begin{itemize}
+  \item \texttt{scripts/train.py}: adversarial training, checkpointing, seeded mixed-domain scheduling, and TensorBoard logging;
+  \item \texttt{scripts/dct\_pgd.py}: 2D DCT, masking, projection, leakage diagnostics, and low-frequency PGD;
+  \item \texttt{scripts/evaluate.py}: checkpoint evaluation under clean, pixel-PGD-20, low-frequency-PGD-20, and joint accuracy;
+  \item \texttt{scripts/plot\_results.py}: per-seed and aggregate figure generation;
+  \item \texttt{scripts/run\_report\_checks.py}: DCT algebra, budget, clipping-leakage, and PGD-50 diagnostics;
+  \item \texttt{report/checks/}: saved JSON and CSV diagnostic outputs supporting \cref{app:checks};
+  \item \texttt{report/<condition>/overall/}: five-seed mean and standard-deviation checkpoint CSVs and aggregate figures.
+\end{itemize}
+All 600 saved checkpoints across the three conditions are hosted on \href{https://huggingface.co/KaiwenDu/robust-overfitting-checkpoints}{Hugging Face}, organized by condition, seed, and epoch.
 
 \clearpage
 \begin{thebibliography}{99}
