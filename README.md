@@ -3,6 +3,7 @@
 # Robust Overfitting Under Pixel-Space, Low-Frequency, and Mixed-Domain Training
 
 [![Paper](https://img.shields.io/badge/Paper-LaTeX-blue)](report/main.tex)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.2463819.svg)](https://doi.org/10.5281/zenodo.2463819)
 [![Checkpoints](https://img.shields.io/badge/Checkpoints-Hugging%20Face-yellow)](https://huggingface.co/KaiwenDu/mixed-domain-robust-overfitting-checkpoints)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -129,6 +130,8 @@ If you find this code, checkpoints, or analysis helpful, please cite:
   author       = {Kaiwen Du},
   title        = {Robust Overfitting Under Pixel-Space, Low-Frequency, and Mixed-Domain Training},
   year         = {2026},
+  doi          = {10.5281/zenodo.2463819},
+  url          = {https://doi.org/10.5281/zenodo.2463819},
   howpublished = {\url{https://github.com/ItsKaiwenDu/mixed-domain-robust-overfitting}}
 }
 ```
